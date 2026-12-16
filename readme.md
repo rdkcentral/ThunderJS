@@ -35,6 +35,10 @@ In order to run the examples you should first:
 1. Clone this repository
 2. And run `npm install` to install the project's dependencies
 
+Development builds use Rollup 1 with compatible plugins and ESLint 5 with the
+legacy configuration. Upgrade these tools together with their plugins and
+configuration; `--force` or `--legacy-peer-deps` does not fix incompatibilities.
+
 ### Browser
 
 Run `npm run example:browser` to 1) install the example's dependencies and 2) fire up a local webserver that serves a browser based implementation of ThunderJS
