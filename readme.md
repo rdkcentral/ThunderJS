@@ -270,6 +270,16 @@ const listener = thunderJS.on('Controller', 'statechange', (notification) => {
 listener.dispose()
 ```
 
+Callbacks are delivered in registration order using a snapshot taken at the
+start of each notification. Disposing a listener during delivery does not skip
+other callbacks in that snapshot; listeners added during delivery start with
+the next notification.
+
+Each listener handle can be disposed safely more than once. Disposing one
+handle leaves other subscriptions active, including subscriptions using the
+same callback function. The remote event is unregistered only after its last
+local listener is disposed.
+
 In case you want to listen only once, you can use `once` instead of `on`
 
 > The `once` method is work in progress!

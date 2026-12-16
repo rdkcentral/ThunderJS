@@ -32,7 +32,7 @@ export default data => {
     // if so, so see if there exist callbacks
     const callbacks = listeners[data.method]
     if (callbacks && Array.isArray(callbacks) && callbacks.length) {
-      callbacks.forEach(callback => {
+      callbacks.slice().forEach(callback => {
         callback(data.params)
       })
     }

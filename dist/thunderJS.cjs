@@ -57,7 +57,7 @@ var notificationListener = data => {
   if (!data.id && data.method) {
     const callbacks = listeners[data.method];
     if (callbacks && Array.isArray(callbacks) && callbacks.length) {
-      callbacks.forEach(callback => {
+      callbacks.slice().forEach(callback => {
         callback(data.params);
       });
     }
@@ -225,13 +225,19 @@ var plugins = {
 
 function listener(plugin, event, callback, errorCallback) {
   const thunder = this;
-  const index = register.call(this, plugin, event, callback, errorCallback);
+  let disposed = false;
+  register.call(this, plugin, event, callback, errorCallback);
   return {
     dispose() {
+      if (disposed) return
+      disposed = true;
       const listener_id = makeListenerId(plugin, event);
-      if (listeners[listener_id] === undefined) return
-      listeners[listener_id].splice(index, 1);
-      if (listeners[listener_id].length === 0) {
+      const callbacks = listeners[listener_id];
+      if (callbacks === undefined) return
+      const index = callbacks.indexOf(callback);
+      if (index === -1) return
+      callbacks.splice(index, 1);
+      if (callbacks.length === 0) {
         unregister.call(thunder, plugin, event, errorCallback);
       }
     },
@@ -260,7 +266,6 @@ const register = function(plugin, event, callback, errorCallback) {
     }
   }
   listeners[listener_id].push(callback);
-  return listeners[listener_id].length - 1
 };
 const unregister = function(plugin, event, errorCallback) {
   const listener_id = makeListenerId(plugin, event);

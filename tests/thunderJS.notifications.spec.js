@@ -243,6 +243,178 @@ test('thunderJS - notifications - call dispose twice', assert => {
   assert.end()
 })
 
+test('thunderJS - notifications - self-disposal does not skip another callback', assert => {
+  resetStubsAndSpies()
+  const thunderJS = ThunderJS(options)
+  const received = []
+  const first = thunderJS.on('ConcurrentPlugin', 'selfdispose', notification => {
+    received.push(['first', notification])
+    first.dispose()
+  })
+  const second = thunderJS.on('ConcurrentPlugin', 'selfdispose', notification => {
+    received.push(['second', notification])
+  })
+
+  API.notificationListener({
+    method: 'client.ConcurrentPlugin.events.selfdispose',
+    params: 'first event',
+  })
+  assert.deepEqual(
+    received,
+    [
+      ['first', 'first event'],
+      ['second', 'first event'],
+    ],
+    'Both callbacks receive the notification even when the first disposes itself'
+  )
+  assert.equal(apiRequestSpy.callCount, 1, 'Only one remote registration is made')
+
+  API.notificationListener({
+    method: 'client.ConcurrentPlugin.events.selfdispose',
+    params: 'second event',
+  })
+  assert.deepEqual(received[2], ['second', 'second event'], 'The remaining callback stays active')
+
+  second.dispose()
+  assert.notOk(listeners['client.ConcurrentPlugin.events.selfdispose'], 'No callbacks are leaked')
+  assert.equal(
+    apiRequestSpy.lastCall.args[1].method,
+    'ConcurrentPlugin.1.unregister',
+    'The event is unregistered after the final callback is disposed'
+  )
+  assert.end()
+})
+
+test('thunderJS - notifications - disposal uses current callback identity', assert => {
+  resetStubsAndSpies()
+  const thunderJS = ThunderJS(options)
+  const firstCallback = sinon.spy()
+  const secondCallback = sinon.spy()
+  const thirdCallback = sinon.spy()
+  const first = thunderJS.on('ConcurrentPlugin', 'disposal', firstCallback)
+  const second = thunderJS.on('ConcurrentPlugin', 'disposal', secondCallback)
+  const third = thunderJS.on('ConcurrentPlugin', 'disposal', thirdCallback)
+
+  first.dispose()
+  second.dispose()
+  second.dispose()
+  API.notificationListener({
+    method: 'client.ConcurrentPlugin.events.disposal',
+    params: {},
+  })
+
+  assert.notOk(firstCallback.called, 'The first disposed callback is not called')
+  assert.notOk(secondCallback.called, 'The shifted second callback is removed correctly')
+  assert.ok(thirdCallback.calledOnce, 'Repeated disposal leaves the third callback active')
+  assert.equal(apiRequestSpy.callCount, 1, 'The remaining listener keeps the event registered')
+
+  third.dispose()
+  assert.notOk(
+    listeners['client.ConcurrentPlugin.events.disposal'],
+    'The final callback is removed'
+  )
+  assert.equal(apiRequestSpy.callCount, 2, 'Only one remote unregister is made')
+  assert.end()
+})
+
+test('thunderJS - notifications - timeout disposal preserves another listener', assert => {
+  resetStubsAndSpies()
+  const thunderJS = ThunderJS(options)
+  const clock = sinon.useFakeTimers()
+  const expiredCallback = sinon.spy()
+  const remainingCallback = sinon.spy()
+  const expired = thunderJS.on('ConcurrentPlugin', 'timeout', expiredCallback)
+  const remaining = thunderJS.on('ConcurrentPlugin', 'timeout', remainingCallback)
+
+  try {
+    setTimeout(() => expired.dispose(), 10)
+    clock.tick(10)
+    API.notificationListener({
+      method: 'client.ConcurrentPlugin.events.timeout',
+      params: {},
+    })
+
+    assert.notOk(expiredCallback.called, 'The timed-out listener is no longer called')
+    assert.ok(remainingCallback.calledOnce, 'The other listener still receives notifications')
+    assert.equal(apiRequestSpy.callCount, 1, 'Timeout does not unregister the shared event')
+
+    remaining.dispose()
+    assert.notOk(listeners['client.ConcurrentPlugin.events.timeout'], 'No listener is leaked')
+    assert.equal(apiRequestSpy.callCount, 2, 'The final disposal unregisters the shared event')
+  } finally {
+    expired.dispose()
+    remaining.dispose()
+    clock.restore()
+  }
+  assert.end()
+})
+
+test('thunderJS - notifications - repeated disposal preserves duplicate callbacks', assert => {
+  resetStubsAndSpies()
+  const thunderJS = ThunderJS(options)
+  const callback = sinon.spy()
+  const first = thunderJS.on('ConcurrentPlugin', 'duplicate', callback)
+  const second = thunderJS.on('ConcurrentPlugin', 'duplicate', callback)
+
+  first.dispose()
+  first.dispose()
+  API.notificationListener({
+    method: 'client.ConcurrentPlugin.events.duplicate',
+    params: {},
+  })
+  assert.ok(callback.calledOnce, 'The other subscription using the same callback remains active')
+  assert.equal(apiRequestSpy.callCount, 1, 'The shared remote event is still registered')
+
+  second.dispose()
+  assert.notOk(
+    listeners['client.ConcurrentPlugin.events.duplicate'],
+    'Both subscriptions are removed'
+  )
+  assert.equal(apiRequestSpy.callCount, 2, 'Final disposal unregisters exactly once')
+  assert.end()
+})
+
+test('thunderJS - notifications - dispatch uses the callbacks present at its start', assert => {
+  resetStubsAndSpies()
+  const thunderJS = ThunderJS(options)
+  const received = []
+  let added
+  const first = thunderJS.on('ConcurrentPlugin', 'snapshot', () => {
+    received.push('first')
+    second.dispose()
+    if (!added) {
+      added = thunderJS.on('ConcurrentPlugin', 'snapshot', () => received.push('added'))
+    }
+  })
+  const second = thunderJS.on('ConcurrentPlugin', 'snapshot', () => received.push('second'))
+
+  API.notificationListener({
+    method: 'client.ConcurrentPlugin.events.snapshot',
+    params: {},
+  })
+  assert.deepEqual(
+    received,
+    ['first', 'second'],
+    'Removing a callback during delivery does not alter the current snapshot'
+  )
+
+  received.length = 0
+  API.notificationListener({
+    method: 'client.ConcurrentPlugin.events.snapshot',
+    params: {},
+  })
+  assert.deepEqual(
+    received,
+    ['first', 'added'],
+    'Removed callbacks are absent and newly added callbacks receive the next notification'
+  )
+
+  first.dispose()
+  added.dispose()
+  assert.notOk(listeners['client.ConcurrentPlugin.events.snapshot'], 'All listeners are cleaned up')
+  assert.end()
+})
+
 test('Teardown - thunderJS - calls', assert => {
   makeBodySpy.restore()
   apiRequestSpy.restore()

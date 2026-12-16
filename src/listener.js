@@ -21,19 +21,24 @@ import { listeners } from './store'
 
 export default function(plugin, event, callback, errorCallback) {
   const thunder = this
+  let disposed = false
 
-  // register and keep track of the index
-  const index = register.call(this, plugin, event, callback, errorCallback)
+  register.call(this, plugin, event, callback, errorCallback)
 
   return {
     dispose() {
+      if (disposed) return
+      disposed = true
+
       const listener_id = makeListenerId(plugin, event)
-      //early return if the listener is already deleted and someone is calling dispose twice
-      if (listeners[listener_id] === undefined) return
+      const callbacks = listeners[listener_id]
+      if (callbacks === undefined) return
 
-      listeners[listener_id].splice(index, 1)
+      const index = callbacks.indexOf(callback)
+      if (index === -1) return
+      callbacks.splice(index, 1)
 
-      if (listeners[listener_id].length === 0) {
+      if (callbacks.length === 0) {
         unregister.call(thunder, plugin, event, errorCallback)
       }
     },
@@ -77,9 +82,6 @@ const register = function(plugin, event, callback, errorCallback) {
 
   // register the callback
   listeners[listener_id].push(callback)
-
-  // return the index of the callback (which can be used to dispose the callback)
-  return listeners[listener_id].length - 1
 }
 
 const unregister = function(plugin, event, errorCallback) {
